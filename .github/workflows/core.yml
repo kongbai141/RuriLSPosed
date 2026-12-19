@@ -1,0 +1,139 @@
+name: Core
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    tags: [ v* ]
+  pull_request:
+  merge_group:
+
+jobs:
+  build:
+    if: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && startsWith(github.event.head_commit.message, 'Release RuriLSPosed')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VECTOR_BUILD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+      VECTOR_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
+      CCACHE_NOHASHDIR: "true"
+      CCACHE_HARDLINK: "true"
+      CCACHE_BASEDIR: "${{ github.workspace }}"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Check translations
+        run: |
+          python3 manager/tools/check_translations.py manager/src/main/res
+          python3 manager/tools/check_translations.py daemon/src/main/res
+
+      - name: Write key
+        if: ${{ ( github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') ) || github.ref_type == 'tag' }}
+        env:
+          KEY_STORE: ${{ secrets.KEY_STORE }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEY_STORE" ]; then
+            echo "No custom signing secret configured; signing with debug key."
+            exit 0
+          fi
+          {
+            echo "androidStorePassword=$KEY_STORE_PASSWORD"
+            echo "androidKeyAlias=$ALIAS"
+            echo "androidKeyPassword=$KEY_PASSWORD"
+            echo "androidStoreFile=key.jks"
+          } >> gradle.properties
+          printf '%s' "$KEY_STORE" | base64 --decode > key.jks
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure Gradle properties
+        run: |
+          echo 'android.native.buildOutput=verbose' >> ~/.gradle/gradle.properties
+          echo 'org.gradle.parallel=true' >> ~/.gradle/gradle.properties
+          echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' >> ~/.gradle/gradle.properties
+
+      - name: Setup ninja
+        uses: seanmiddleditch/gha-setup-ninja@v6
+        with:
+          version: 1.13.2
+
+      - name: Setup ccache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.ccache
+            ${{ github.workspace }}/.ccache
+          key: ${{ runner.os }}-ccache-${{ hashFiles('**/build.gradle*') }}-${{ hashFiles('**/CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Remove Android's cmake
+        shell: bash
+        run: rm -rf $ANDROID_HOME/cmake
+
+      - name: Build with Gradle (including NS-EL2 ruri_lsposed.ko + static audit)
+        run: |
+          ./gradlew zipAll
+          python3 el2/audit_el2_modules.py el2/build/ruri_lsposed.ko
+
+      - name: Prepare artifact
+        if: success()
+        id: prepareArtifact
+        run: |
+          ruriReleaseName=`ls zygisk/release/RuriLSPosed-v*-Release.zip | awk -F '(/|.zip)' '{print $3}'` && echo "ruriReleaseName=$ruriReleaseName" >> $GITHUB_OUTPUT
+          ruriDebugName=`ls zygisk/release/RuriLSPosed-v*-Debug.zip | awk -F '(/|.zip)' '{print $3}'` && echo "ruriDebugName=$ruriDebugName" >> $GITHUB_OUTPUT
+          versionCode=`echo "$ruriDebugName" | awk -F '-' '{print $3}'` && echo "versionCode=$versionCode" >> $GITHUB_OUTPUT
+          versionName=`echo "$ruriDebugName" | awk -F '-' '{print $2}'` && echo "versionName=$versionName" >> $GITHUB_OUTPUT
+          unzip zygisk/release/RuriLSPosed-v*-Release.zip -d RuriLSPosed-Release
+          unzip zygisk/release/RuriLSPosed-v*-Debug.zip -d RuriLSPosed-Debug
+
+      - name: Upload RuriLSPosed release
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.prepareArtifact.outputs.ruriReleaseName }}
+          path: "./RuriLSPosed-Release/*"
+
+      - name: Upload RuriLSPosed debug
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.prepareArtifact.outputs.ruriDebugName }}
+          path: "./RuriLSPosed-Debug/*"
+
+      - name: Upload mappings
+        uses: actions/upload-artifact@v7
+        with:
+          name: mappings
+          path: |
+            zygisk/build/outputs/mapping
+            manager/build/outputs/mapping
+            daemon/build/outputs/mapping
+
+      - name: Upload symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: symbols
+          path: |
+            zygisk/build/symbols
+            daemon/build/symbols
+            dex2oat/build/symbols
