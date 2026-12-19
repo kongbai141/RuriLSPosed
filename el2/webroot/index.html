@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RuriLSPosed EL2 Dashboard</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fdf8fa;
+      --card: #ffffff;
+      --text: #1e1a1d;
+      --sub: #6b5e66;
+      --accent: #e85d99;
+      --border: rgba(232, 93, 153, 0.18);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141114;
+        --card: #1f1a1e;
+        --text: #f5edf1;
+        --sub: #b5a3ad;
+        --accent: #ff80b5;
+        --border: rgba(255, 128, 181, 0.22);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .title { font-size: 18px; font-weight: 700; margin: 0 0 4px; }
+    .sub { font-size: 13px; color: var(--sub); margin: 0; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .stat {
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+    .stat-label { font-size: 12px; color: var(--sub); }
+    .stat-val { font-size: 20px; font-weight: 700; color: var(--accent); margin-top: 4px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-weight: 600;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: transparent;
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    pre {
+      font-size: 12px;
+      overflow-x: auto;
+      margin: 8px 0 0;
+      color: var(--sub);
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <p class="title">RuriLSPosed · NS-EL2 Backend</p>
+    <p class="sub" id="modLine">正在读取 EL2 模块状态…</p>
+    <div class="grid">
+      <div class="stat"><div class="stat-label">活跃进程</div><div class="stat-val" id="vProcs">-</div></div>
+      <div class="stat"><div class="stat-label">活跃钩子</div><div class="stat-val" id="vHooks">-</div></div>
+      <div class="stat"><div class="stat-label">Stage-2 保护页</div><div class="stat-val" id="vS2Pages">-</div></div>
+      <div class="stat"><div class="stat-label">总命中次数</div><div class="stat-val" id="vHits">-</div></div>
+    </div>
+    <div class="actions">
+      <button onclick="refresh()">刷新状态</button>
+      <button class="secondary" onclick="toggleEngine(1)">启用引擎</button>
+      <button class="secondary" onclick="toggleEngine(0)">暂停引擎</button>
+      <button class="secondary" onclick="clearCache()">重置缓存</button>
+    </div>
+  </div>
+  <div class="card">
+    <p class="title">原始遥测</p>
+    <pre id="rawBox">{}</pre>
+  </div>
+  <script>
+    function u32le(hex, off) {
+      const b0 = parseInt(hex.substr(off * 2, 2), 16) || 0;
+      const b1 = parseInt(hex.substr((off + 1) * 2, 2), 16) || 0;
+      const b2 = parseInt(hex.substr((off + 2) * 2, 2), 16) || 0;
+      const b3 = parseInt(hex.substr((off + 3) * 2, 2), 16) || 0;
+      return (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
+    }
+    function u64le(hex, off) {
+      return u32le(hex, off) + u32le(hex, off + 4) * 4294967296;
+    }
+    function getEl2Id() {
+      if (!window.rurihv) return 0;
+      return window.rurihv.currentModuleEl2Id() || 0;
+    }
+    function refresh() {
+      if (!window.rurihv) {
+        document.getElementById('modLine').textContent = '未检测到 RuriHV WebUI 桥接接口';
+        return;
+      }
+      const id = getEl2Id();
+      if (!id) {
+        document.getElementById('modLine').textContent = '模块尚未加载至 NS-EL2';
+        return;
+      }
+      const raw = window.rurihv.modCallAuxJson(id, 1, '', 328);
+      document.getElementById('rawBox').textContent = raw;
+      try {
+        const res = JSON.parse(raw);
+        const h = res.auxHex || '';
+        const en = u32le(h, 4);
+        const s2 = u32le(h, 12);
+        const uids = u32le(h, 16);
+        const procs = u32le(h, 20);
+        const hooks = u32le(h, 24);
+        const s2p = u32le(h, 28);
+        const hits = u64le(h, 32);
+        document.getElementById('modLine').textContent =
+          `EL2 #${id} · ${en ? '运行中' : '已暂停'} · Stage-2 ${s2 ? '就绪' : '未就绪'} · 作用域 UID ${uids}`;
+        document.getElementById('vProcs').textContent = String(procs);
+        document.getElementById('vHooks').textContent = String(hooks);
+        document.getElementById('vS2Pages').textContent = String(s2p);
+        document.getElementById('vHits').textContent = String(hits);
+      } catch (e) {
+        document.getElementById('modLine').textContent = '状态解析异常: ' + e;
+      }
+    }
+    function toggleEngine(v) {
+      const id = getEl2Id();
+      if (!id) return;
+      window.rurihv.modCallJson(id, 4, String(v));
+      refresh();
+    }
+    function clearCache() {
+      const id = getEl2Id();
+      if (!id) return;
+      window.rurihv.modCallJson(id, 5, '0');
+      refresh();
+    }
+    refresh();
+  </script>
+</body>
+</html>

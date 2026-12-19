@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question / 提问
+    url: https://github.com/kongbai141/RuriLSPosed/issues
+    about: Please open an issue for technical questions or bug reports. / 如有技术问题或缺陷反馈请提交 Issue。

@@ -1,0 +1,9 @@
+id=ruri_lsposed
+name=RuriLSPosed (NS-EL2)
+version=${versionName} (${versionCode}-${versionHash})
+versionCode=${versionCode}
+author=kongbai141
+description=NS-EL2 hypervisor-backed Xposed/LSPosed framework for RuriHV (API 53-93 + libxposed 100-102 + NativeAPI v2, Android 8.1 ~ 17)
+el2Module=el2/ruri_lsposed.ko
+webui=true
+updateJson=https://raw.githubusercontent.com/kongbai141/RuriLSPosed/master/zygisk/update.json
