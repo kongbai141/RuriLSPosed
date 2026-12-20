@@ -490,6 +490,7 @@ private fun rootManagerName(presence: ManagerPresence): String =
         IManagerService.ROOT_MAGISK -> "Magisk"
         IManagerService.ROOT_KERNELSU -> "KernelSU"
         IManagerService.ROOT_APATCH -> "APatch"
+        IManagerService.ROOT_RURIHV -> "RuriHV (NS-EL2)"
         else -> stringResource(R.string.launcher_root_generic)
     }
 

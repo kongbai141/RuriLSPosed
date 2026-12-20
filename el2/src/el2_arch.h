@@ -204,6 +204,28 @@ static inline void el2_set_fgt_debug_traps(bool enable)
         : "memory");
 }
 
+static inline void el2_set_tde_only(bool tde_enable, __u64 guest_mdscr)
+{
+    __u64 mdcr, mdscr;
+    __u64 guest_bits = EL2_MDSCR_MDE | EL2_MDSCR_KDE | EL2_MDSCR_SS;
+
+    __asm__ volatile("mrs %0, mdcr_el2" : "=r"(mdcr));
+    __asm__ volatile("mrs %0, mdscr_el1" : "=r"(mdscr));
+
+    mdscr = (mdscr & ~guest_bits) | (guest_mdscr & guest_bits);
+    if (tde_enable && (guest_mdscr & EL2_MDSCR_SS) == 0ULL)
+        mdcr |= EL2_MDCR_TDE;
+    else
+        mdcr &= ~EL2_MDCR_TDE;
+
+    __asm__ volatile(
+        "msr mdcr_el2, %0\n"
+        "msr mdscr_el1, %1\n"
+        "isb"
+        :: "r"(mdcr), "r"(mdscr)
+        : "memory");
+}
+
 static inline void el2_set_debug_traps(bool enable, bool step_ss, __u64 guest_mdscr)
 {
     __u64 mdcr, mdscr;

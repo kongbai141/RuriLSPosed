@@ -2,6 +2,7 @@
 
 #include <csignal>
 #include <csetjmp>
+#include <sys/mman.h>
 #include <mutex>
 
 #include "common/logging.h"
@@ -37,10 +38,10 @@ void ProbeSigtrapHandler(int /*sig*/) {
 }
 #endif
 
-bool ProbeEl2Once() noexcept {
+bool SafeEl2Hcall(uint64_t arg0, uint64_t arg1, uint64_t subcmd, uint64_t cookie, int64_t *out_rc) noexcept {
 #if defined(__aarch64__)
-    static std::mutex probe_mtx;
-    std::lock_guard<std::mutex> lock(probe_mtx);
+    static std::mutex hcall_mtx;
+    std::lock_guard<std::mutex> lock(hcall_mtx);
 
     struct sigaction sa_new {};
     struct sigaction sa_old {};
@@ -55,21 +56,33 @@ bool ProbeEl2Once() noexcept {
     bool ok = false;
     g_probing = 1;
     if (sigsetjmp(g_probe_jmp, 1) == 0) {
-        int64_t ver = ruri_el2_hcall_asm(0, 0, kHcallPing, kDefaultSessionToken);
+        *out_rc = ruri_el2_hcall_asm(arg0, arg1, subcmd, cookie);
         g_probing = 0;
-        ok = (ver >= 1);
+        ok = true;
     } else {
+        *out_rc = -38;
         ok = false;
     }
 
     sigaction(SIGTRAP, &sa_old, nullptr);
+    return ok;
+#else
+    (void)arg0;
+    (void)arg1;
+    (void)subcmd;
+    (void)cookie;
+    (void)out_rc;
+    return false;
+#endif
+}
+
+bool ProbeEl2Once() noexcept {
+    int64_t ver = -1;
+    bool ok = SafeEl2Hcall(0, 0, kHcallPing, kDefaultSessionToken, &ver) && (ver >= 1);
     if (ok) {
         LOGI("RuriHV NS-EL2 hardware hook backend active.");
     }
     return ok;
-#else
-    return false;
-#endif
 }
 
 }  // namespace
@@ -84,13 +97,17 @@ int RegisterHook(void *target, void *replace, void **out_backup) noexcept {
     if (!target || !replace || !out_backup || !IsSessionAvailable()) {
         return -1;
     }
-    int64_t rc = ruri_el2_hcall_asm(
-        reinterpret_cast<uint64_t>(target),
-        reinterpret_cast<uint64_t>(replace),
-        kHcallHookAdd,
-        kDefaultSessionToken);
-    if (rc < 0) {
-        LOGE("NS-EL2 hook registration failed for %p -> %lld", target, static_cast<long long>(rc));
+    const uintptr_t page_va = reinterpret_cast<uintptr_t>(target) & ~uintptr_t{0xFFFU};
+    if (mlock(reinterpret_cast<const void *>(page_va), 4096) == 0) {
+        munlock(reinterpret_cast<const void *>(page_va), 4096);
+    }
+    int64_t rc = -38;
+    if (!SafeEl2Hcall(reinterpret_cast<uint64_t>(target),
+                      reinterpret_cast<uint64_t>(replace),
+                      kHcallHookAdd,
+                      kDefaultSessionToken,
+                      &rc) || rc < 0) {
+        LOGE("NS-EL2 hook registration failed for {:p} -> {}", target, rc);
         return static_cast<int>(rc);
     }
     const uint32_t slot = static_cast<uint32_t>(rc) & 0xFFU;
@@ -119,11 +136,14 @@ int UnregisterHook(void *target) noexcept {
     if (!target || !IsSessionAvailable()) {
         return -1;
     }
-    int64_t rc = ruri_el2_hcall_asm(
-        reinterpret_cast<uint64_t>(target),
-        0,
-        kHcallHookRemove,
-        kDefaultSessionToken);
+    int64_t rc = -38;
+    if (!SafeEl2Hcall(reinterpret_cast<uint64_t>(target),
+                      0,
+                      kHcallHookRemove,
+                      kDefaultSessionToken,
+                      &rc)) {
+        return -38;
+    }
     return static_cast<int>(rc);
 #else
     (void)target;
@@ -136,7 +156,10 @@ int GetActiveHookCount() noexcept {
     if (!IsSessionAvailable()) {
         return 0;
     }
-    int64_t rc = ruri_el2_hcall_asm(0, 0, kHcallGetStats, kDefaultSessionToken);
+    int64_t rc = 0;
+    if (!SafeEl2Hcall(0, 0, kHcallGetStats, kDefaultSessionToken, &rc)) {
+        return 0;
+    }
     return rc >= 0 ? static_cast<int>(rc) : 0;
 #else
     return 0;

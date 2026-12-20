@@ -131,6 +131,9 @@ object LoadedApkCreateAppFactoryHooker : XposedInterface.Hooker {
 
         // Only dispatch if on API 29+ per libxposed API specification
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            android.app.ActivityThread.currentActivityThread()?.let { at ->
+                VectorBootstrap.withLegacy { delegate -> delegate.loadModules(at) }
+            }
             val apkPackageName =
                 loadedApk.getFieldValue<String>("mPackageName") ?: appInfo.packageName
             val ctx = PackageContextHelper.resolve(loadedApk, apkPackageName)
@@ -159,6 +162,9 @@ object LoadedApkCreateCLHooker : XposedInterface.Hooker {
         val result = chain.proceed()
 
         try {
+            android.app.ActivityThread.currentActivityThread()?.let { at ->
+                VectorBootstrap.withLegacy { delegate -> delegate.loadModules(at) }
+            }
             val apkPackageName = loadedApk.getFieldValue<String>("mPackageName") ?: return result
             val appInfo =
                 loadedApk.getFieldValue<ApplicationInfo>("mApplicationInfo") ?: return result

@@ -74,7 +74,7 @@ val ModuleLoad.apkOrNull: ModuleCode?
   get() = (this as? ModuleLoad.Loaded)?.apk
 
 object FileSystem {
-  val basePath: Path = Paths.get("/data/adb/lspd")
+  val basePath: Path = Paths.get("/data/misc/rurihv/lspd")
   val logDirPath: Path = basePath.resolve("log")
   val oldLogDirPath: Path = basePath.resolve("log.old")
   val modulePath: Path = basePath.resolve("modules")
@@ -92,9 +92,14 @@ object FileSystem {
   init {
     runCatching {
           Files.createDirectories(basePath)
+          Os.chmod(basePath.parent.toString(), "755".toInt(8))
           Os.chmod(basePath.toString(), "700".toInt(8))
           SELinux.setFileContext(basePath.toString(), SYSTEM_FILE_CONTEXT)
           Files.createDirectories(configDirPath)
+          val legacyDb = File("/data/adb/lspd/config/modules_config.db")
+          if (!dbPath.exists() && legacyDb.isFile) {
+            legacyDb.copyTo(dbPath, overwrite = false)
+          }
         }
         .onFailure { Log.e(TAG, "Failed to initialize directories", it) }
     ensureManagerApkLabel()
@@ -652,7 +657,8 @@ object FileSystem {
             addProcOutput("dmesg.log", "dmesg")
 
             // Gather system module states safely
-            val magiskDataDir = File("/data/adb/modules")
+            val ruriModsDir = File("/data/user_de/0/io.rurihv.manager/files/modules")
+            val magiskDataDir = if (ruriModsDir.isDirectory) ruriModsDir else File("/data/adb/modules")
             if (magiskDataDir.exists() && magiskDataDir.isDirectory) {
               magiskDataDir.listFiles()?.forEach { moduleDir ->
                 val modName = moduleDir.name

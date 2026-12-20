@@ -799,4 +799,7 @@ interface IManagerService {
 
     /** APatch. */
     const int ROOT_APATCH = 5;
+
+    /** RuriHV NS-EL2 Hypervisor Framework. */
+    const int ROOT_RURIHV = 6;
 }

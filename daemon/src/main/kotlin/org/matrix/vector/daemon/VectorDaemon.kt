@@ -123,15 +123,18 @@ object VectorDaemon {
     // Preload Framework DEX in the background
     scope.launch { FileSystem.getPreloadDex(ConfigCache.state.isDexObfuscateEnabled) }
 
-    // Initializes system frameworks inside the daemon process
-    ActivityThread.systemMain()
-    DdmHandleAppName.setAppName("org.matrix.vector.daemon", 0)
-
-    // Wait for Android core services
+    // Wait for Android core services before ActivityThread.systemMain()
+    // (OEM hooks inside Application.onCreate, e.g. ColorOS OplusFeatureConfigManager,
+    // query `package` during ActivityThread.systemMain() and throw DeadSystemException
+    // if system_server has not registered `package` yet).
     waitForSystemService("package")
     waitForSystemService("activity") // current bridgeServiceName
     waitForSystemService(Context.USER_SERVICE)
     waitForSystemService(Context.APP_OPS_SERVICE)
+
+    // Initializes system frameworks inside the daemon process
+    ActivityThread.systemMain()
+    DdmHandleAppName.setAppName("org.matrix.vector.daemon", 0)
 
     applyNotificationWorkaround()
     VectorService.ensureUidObserverRegistered()

@@ -52,6 +52,11 @@ object RootImplementation {
     get() = detected.implementation
 
   private fun detect(): Detection {
+    detectRuriHv()?.let { ruri ->
+      Log.i(TAG, "Hypervisor framework: ${ruri.version}")
+      return ruri
+    }
+
     val magisk = detectMagisk()
     val ksu = detectKernelSu()
     val apatch = detectApatch()
@@ -67,6 +72,16 @@ object RootImplementation {
     val only = found.firstOrNull() ?: return Detection(IManagerService.ROOT_NONE, null)
     Log.i(TAG, "Root implementation: ${only.version} via ${only.binary}")
     return only
+  }
+
+  private fun detectRuriHv(): Detection? {
+    val classPath = System.getProperty("java.class.path", "")
+    val fromEnv = System.getenv("RURIHV") != null
+    val fromDe = File("/data/user_de/0/io.rurihv.manager/files/modules").isDirectory ||
+        classPath.startsWith("/data/user_de/0/io.rurihv.manager/")
+    if (!fromEnv && !fromDe) return null
+    val ver = System.getenv("RURIHV_VER") ?: "v1.0"
+    return Detection(IManagerService.ROOT_RURIHV, "RuriHV NS-EL2 ($ver)", null)
   }
 
   /** Null when this implementation is not present; otherwise which it is and where it lives. */

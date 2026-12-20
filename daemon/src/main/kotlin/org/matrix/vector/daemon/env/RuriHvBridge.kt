@@ -40,6 +40,7 @@ object RuriHvBridge {
     isActive = modId > 0
     if (modId > 0) {
       Log.i(TAG, "Connected to RuriHV NS-EL2 module ruri_lsposed (mod_id=$modId)")
+      syncScopedUids(emptySet())
     } else {
       Log.w(TAG, "RuriHV NS-EL2 module not active (rc=$modId)")
     }

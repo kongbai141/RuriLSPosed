@@ -161,7 +161,7 @@ static void apply_cpu_hw_state(__u32 cpu, int proc_idx, __u64 tid)
         g_cpu_proc[cpu] = -1;
         el2_write_brp_regs(zero_arr, zero_arr);
         el2_set_fgt_debug_traps(false);
-        el2_set_debug_traps(false, false, g_cpu_guest_mdscr[cpu]);
+        el2_set_tde_only(g_enabled, g_cpu_guest_mdscr[cpu]);
         el2_write_cntvoff_el2(0ULL);
         if (g_s2.host_vttbr_el2 != 0ULL)
             el2_switch_vttbr_el2(g_s2.host_vttbr_el2);
@@ -840,15 +840,6 @@ static void ruri_lsp_on_ctx_switch(__u32 cpu,
     el2_spin_unlock(&g_lock);
 }
 
-static bool has_active_proc_locked(void)
-{
-    for (__u32 i = 0; i < RURI_LSP_MAX_PROCS; ++i) {
-        if (g_procs[i].active)
-            return true;
-    }
-    return false;
-}
-
 static void ruri_lsp_on_cpu_sync(__u32 cpu, __u64 cur_tid, bool enable, __u32 target_hint)
 {
     int p_idx;
@@ -856,7 +847,7 @@ static void ruri_lsp_on_cpu_sync(__u32 cpu, __u64 cur_tid, bool enable, __u32 ta
     (void)target_hint;
 
     el2_spin_lock(&g_lock);
-    arm_hfg = enable && g_enabled && (g_scoped_uid_count > 0U || has_active_proc_locked());
+    arm_hfg = enable && g_enabled;
     p_idx = arm_hfg ? ensure_proc_for_pgd_locked(el2_read_ttbr0_el1()) : -1;
     apply_cpu_hw_state(cpu, p_idx, cur_tid);
     el2_spin_unlock(&g_lock);
@@ -921,7 +912,7 @@ static __s64 ruri_lsp_on_call(__u32 cmd,
         g_scoped_uid_count = count;
         if (count > 0U)
             el2_memcpy(g_scoped_uids, aux_buf, (size_t)count * sizeof(__u32));
-        should_arm = g_enabled && (g_scoped_uid_count > 0U || has_active_proc_locked());
+        should_arm = g_enabled;
         el2_spin_unlock(&g_lock);
 
         g_api->request_cpu_sync_ipi(should_arm);
@@ -934,7 +925,7 @@ static __s64 ruri_lsp_on_call(__u32 cmd,
         bool should_arm;
         el2_spin_lock(&g_lock);
         g_enabled = en;
-        should_arm = g_enabled && (g_scoped_uid_count > 0U || has_active_proc_locked());
+        should_arm = g_enabled;
         el2_spin_unlock(&g_lock);
         g_api->request_cpu_sync_ipi(should_arm);
         return 0;
@@ -946,7 +937,7 @@ static __s64 ruri_lsp_on_call(__u32 cmd,
         el2_memzero(g_unscoped_cache, sizeof(g_unscoped_cache));
         for (__u32 i = 0; i < RURI_LSP_MAX_PROCS; ++i)
             release_proc_locked(i);
-        should_arm = g_enabled && (g_scoped_uid_count > 0U);
+        should_arm = g_enabled;
         el2_spin_unlock(&g_lock);
         g_api->request_cpu_sync_ipi(should_arm);
         return 0;
@@ -1052,7 +1043,7 @@ int el2_mod_init(const struct pkvm_module_ops *ops, const struct rurihv_el2_mod_
     if (rc != 0)
         goto err_ctx;
 
-    api->request_cpu_sync_ipi(false);
+    api->request_cpu_sync_ipi(true);
     return 0;
 
 err_ctx:

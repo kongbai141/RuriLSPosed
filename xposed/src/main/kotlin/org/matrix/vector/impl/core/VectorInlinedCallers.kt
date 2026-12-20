@@ -47,6 +47,16 @@ object VectorInlinedCallers {
         callers[KEY_BOOT_IMAGE] =
             listOf(
                 TargetExecutable(
+                    "android.app.ActivityThread",
+                    "main",
+                    arrayOf(Array<String>::class.java),
+                ),
+                TargetExecutable(
+                    "android.app.ActivityThread",
+                    "systemMain",
+                    emptyArray(),
+                ),
+                TargetExecutable(
                     "android.app.Instrumentation",
                     "newApplication",
                     arrayOf(ClassLoader::class.java, String::class.java, Context::class.java),

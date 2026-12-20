@@ -203,8 +203,25 @@ androidComponents {
                 }
                 val injected = objects.newInstance<Injected>(tempModuleDir.get().asFile.path)
                 doLast {
+                    val rootDir = File(injected.moduleDir)
+                    listOf(
+                        "lib/arm64-v8a/libzygisk.so" to "zygisk/arm64-v8a.so",
+                        "lib/armeabi-v7a/libzygisk.so" to "zygisk/armeabi-v7a.so",
+                        "bin/arm64-v8a/dex2oat" to "bin/dex2oat64",
+                        "bin/arm64-v8a/liboat_hook.so" to "bin/liboat_hook64.so",
+                        "bin/armeabi-v7a/dex2oat" to "bin/dex2oat32",
+                        "bin/armeabi-v7a/liboat_hook.so" to "bin/liboat_hook32.so",
+                    ).forEach { (srcRel, dstRel) ->
+                        val srcFile = File(rootDir, srcRel)
+                        val dstFile = File(rootDir, dstRel)
+                        if (srcFile.isFile && !dstFile.isFile) {
+                            dstFile.parentFile?.mkdirs()
+                            srcFile.copyTo(dstFile, overwrite = true)
+                        }
+                    }
+
                     injected.factory.fileTree().from(injected.moduleDir).visit {
-                        if (isDirectory) return@visit
+                        if (isDirectory || file.name.endsWith(".sha256")) return@visit
                         val md = MessageDigest.getInstance("SHA-256")
                         file.forEachBlock(4096) { bytes, size -> md.update(bytes, 0, size) }
                         File(file.path + ".sha256").writeText(Hex.encodeHexString(md.digest()))
